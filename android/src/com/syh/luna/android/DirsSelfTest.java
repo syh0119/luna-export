@@ -142,6 +142,35 @@ public final class DirsSelfTest {
         fail += check("SUB 里没有 /data/local/tmp",
                 !Arrays.toString(StageCmd.SUB).contains("/data/local/tmp"));
 
+        // ================= 5) su / suu 探测与自定义命令校验 =================
+        List<String> defCands = Arrays.asList(StageCmd.DEFAULT_SU_CANDIDATES);
+        fail += check("DEFAULT_SU_CANDIDATES 包含 su 与 suu 候选",
+                defCands.contains("su") && defCands.contains("suu")
+                        && defCands.contains("/system/bin/suu")
+                        && defCands.contains("/sbin/suu")
+                        && defCands.contains("/debug_ramdisk/suu"));
+        StageCmd.setCustomSuBin("suu");
+        List<String> customCands = StageCmd.suCandidates();
+        fail += check("setCustomSuBin(\"suu\") activeSuBin=suu 且候选首位为 suu",
+                "suu".equals(StageCmd.activeSuBin())
+                        && !customCands.isEmpty()
+                        && "suu".equals(customCands.get(0))
+                        && customCands.contains("/system/bin/suu"));
+        StageCmd.setCustomSuBin("/data/adb/custom_su");
+        List<String> absCands = StageCmd.suCandidates();
+        fail += check("setCustomSuBin 绝对路径排在候选首位",
+                "/data/adb/custom_su".equals(StageCmd.activeSuBin())
+                        && !absCands.isEmpty()
+                        && "/data/adb/custom_su".equals(absCands.get(0)));
+        boolean badSuRejected = false;
+        try {
+            StageCmd.setCustomSuBin("su; rm -rf /");
+        } catch (IllegalArgumentException e) {
+            badSuRejected = true;
+        }
+        fail += check("★setCustomSuBin 拒绝命令注入字符", badSuRejected);
+        StageCmd.setCustomSuBin("");
+
         System.out.println(fail == 0 ? "\n全部通过" : "\n失败 " + fail + " 项");
         if (fail != 0) System.exit(1);
     }

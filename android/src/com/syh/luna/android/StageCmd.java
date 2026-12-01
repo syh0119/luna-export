@@ -55,10 +55,106 @@ public final class StageCmd {
     public static final String FILE_BEGIN = "LUNA_FILE_BEGIN\n";
     /** 扫描体检读取的单个 .mdl 头部上限（128 KB，覆盖 99%+ 真机 MP4 moov，不足时按需回退全文件） */
     public static final int HEAD_BYTES = 128 * 1024;
+
+    /** 默认探测的 su / 自定义 suu 候选命令（按优先级排列） */
+    public static final String[] DEFAULT_SU_CANDIDATES = {
+            "su",
+            "/system/bin/su",
+            "/system/xbin/su",
+            "/sbin/su",
+            "/debug_ramdisk/su",
+            "/vendor/bin/su",
+            "/su/bin/su",
+            "suu",
+            "/system/bin/suu",
+            "/system/xbin/suu",
+            "/sbin/suu",
+            "/debug_ramdisk/suu",
+            "/vendor/bin/suu",
+            "/su/bin/suu"
+    };
+
     private static volatile String cachedTarStyle;
+    private static volatile String customSuBin = "";
+    private static volatile String resolvedSuBin = null;
 
     static void resetTarCache() {
         cachedTarStyle = null;
+    }
+
+    public static boolean isValidSuBin(String raw) {
+        if (raw == null) return true;
+        String s = raw.trim();
+        if (s.isEmpty()) return true;
+        if (".".equals(s) || "..".equals(s) || s.contains("..")) return false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            boolean ok = (c >= '0' && c <= '9')
+                    || (c >= 'A' && c <= 'Z')
+                    || (c >= 'a' && c <= 'z')
+                    || c == '_' || c == '.' || c == '/' || c == '-';
+            if (!ok) return false;
+        }
+        return true;
+    }
+
+    public static void setCustomSuBin(String raw) {
+        String s = raw == null ? "" : raw.trim();
+        if (!isValidSuBin(s)) {
+            throw new IllegalArgumentException("非法的 su 命令或路径: " + s);
+        }
+        customSuBin = s;
+        resolvedSuBin = null;
+        cachedTarStyle = null;
+    }
+
+    public static String getCustomSuBin() {
+        return customSuBin;
+    }
+
+    public static String getResolvedSuBin() {
+        return resolvedSuBin;
+    }
+
+    public static void setResolvedSuBin(String bin) {
+        resolvedSuBin = (bin == null || bin.trim().isEmpty()) ? null : bin.trim();
+    }
+
+    public static void resetSuCache() {
+        resolvedSuBin = null;
+        cachedTarStyle = null;
+    }
+
+    public static String activeSuBin() {
+        String r = resolvedSuBin;
+        if (r != null && !r.isEmpty()) return r;
+        String c = customSuBin;
+        if (c != null && !c.isEmpty()) return c;
+        return "su";
+    }
+
+    public static java.util.List<String> suCandidates() {
+        java.util.LinkedHashSet<String> set = new java.util.LinkedHashSet<String>();
+        String custom = customSuBin;
+        if (custom != null && !custom.isEmpty()) {
+            set.add(custom);
+            if (custom.indexOf('/') < 0) {
+                set.add("/system/bin/" + custom);
+                set.add("/system/xbin/" + custom);
+                set.add("/sbin/" + custom);
+                set.add("/debug_ramdisk/" + custom);
+                set.add("/vendor/bin/" + custom);
+                set.add("/su/bin/" + custom);
+            }
+        }
+        String resolved = resolvedSuBin;
+        if (resolved != null && !resolved.isEmpty()) {
+            set.add(resolved);
+        }
+        for (int i = 0; i < DEFAULT_SU_CANDIDATES.length; i++) {
+            set.add(DEFAULT_SU_CANDIDATES[i]);
+        }
+        return new java.util.ArrayList<String>(set);
     }
 
     /**
@@ -427,7 +523,7 @@ public final class StageCmd {
     /** 跑一条 su 命令，返回合并后的输出（供 detectTar 用的小工具） */
     static String run(String cmd) {
         try {
-            ProcessBuilder pb = new ProcessBuilder("su", "-c", cmd);
+            ProcessBuilder pb = new ProcessBuilder(activeSuBin(), "-c", cmd);
             pb.redirectErrorStream(true);
             Process p = pb.start();
             java.io.InputStream in = p.getInputStream();

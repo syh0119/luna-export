@@ -76,6 +76,17 @@ public final class Dirs {
     public static volatile String lastOwner = "";
     /** 最近一次 su 报告的 .mdl 数量（诊断用） */
     public static volatile String lastCount = "";
+    /** 最近一次解析成功的 su 命令或路径 */
+    public static volatile String lastSuBin = "";
+    /** 最近一次 root 探测失败原因 */
+    public static volatile String lastRootError = "";
+
+    public static void initSuConfig(Context ctx) {
+        if (ctx == null) return;
+        try {
+            StageCmd.setCustomSuBin(Exporter.suCommand(ctx));
+        } catch (Throwable ignore) { }
+    }
 
     /**
      * 独立 APK 模式：把宿主私有数据暂存到**本 App 私有目录**下。
@@ -171,7 +182,7 @@ public final class Dirs {
         InputStream in = null;
         StringBuilder errBuf = new StringBuilder();
         try {
-            p = new ProcessBuilder("su", "-c", cmd).redirectErrorStream(false).start();
+            p = new ProcessBuilder(StageCmd.activeSuBin(), "-c", cmd).redirectErrorStream(false).start();
             Thread errThread = drainAsync(p.getErrorStream(), errBuf, 8192);
             in = p.getInputStream();
 
@@ -327,7 +338,7 @@ public final class Dirs {
         InputStream in = null;
         StringBuilder errBuf = new StringBuilder();
         try {
-            p = new ProcessBuilder("su", "-c", cmd).redirectErrorStream(false).start();
+            p = new ProcessBuilder(StageCmd.activeSuBin(), "-c", cmd).redirectErrorStream(false).start();
             Thread errThread = drainAsync(p.getErrorStream(), errBuf, 4096);
             in = p.getInputStream();
             readHeaderUntil(in, StageCmd.FILE_BEGIN, 8192);
@@ -368,7 +379,7 @@ public final class Dirs {
         InputStream in = null;
         StringBuilder errBuf = new StringBuilder();
         try {
-            p = new ProcessBuilder("su", "-c", cmd).redirectErrorStream(false).start();
+            p = new ProcessBuilder(StageCmd.activeSuBin(), "-c", cmd).redirectErrorStream(false).start();
             Thread errThread = drainAsync(p.getErrorStream(), errBuf, 4096);
             in = p.getInputStream();
             readHeaderUntil(in, StageCmd.HEAD_BEGIN, 8192);
@@ -551,7 +562,7 @@ public final class Dirs {
     public static String su(String cmd) {
         Process p = null;
         try {
-            p = new ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start();
+            p = new ProcessBuilder(StageCmd.activeSuBin(), "-c", cmd).redirectErrorStream(true).start();
             StringBuilder sb = new StringBuilder();
             BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()));
             String line;
@@ -567,14 +578,111 @@ public final class Dirs {
         }
     }
 
-    /** 是否已 root（su 可用且真是 uid=0） */
+    private static String readStreamStr(InputStream in) throws IOException {
+        BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+        StringBuilder sb = new StringBuilder();
+        String line;
+        while ((line = r.readLine()) != null) sb.append(line).append('\n');
+        r.close();
+        return sb.toString();
+    }
+
+    private static boolean trySuCandidate(String cand, boolean interactive, int[] codeOut, String[] msgOut) {
+        Process p = null;
+        try {
+            ProcessBuilder pb = interactive
+                    ? new ProcessBuilder(cand)
+                    : new ProcessBuilder(cand, "-c", "id");
+            p = pb.redirectErrorStream(true).start();
+            if (interactive) {
+                java.io.OutputStream os = p.getOutputStream();
+                os.write("id\nexit\n".getBytes(StandardCharsets.UTF_8));
+                os.flush();
+                os.close();
+            }
+            String out = readStreamStr(p.getInputStream());
+            boolean finished = p.waitFor(15, java.util.concurrent.TimeUnit.SECONDS);
+            if (!finished) {
+                p.destroyForcibly();
+                codeOut[0] = -2;
+                msgOut[0] = "等待授权超时";
+                return false;
+            }
+            codeOut[0] = p.exitValue();
+            msgOut[0] = out == null ? "" : out.trim();
+            return out != null && out.contains("uid=0");
+        } catch (Exception e) {
+            codeOut[0] = -1;
+            msgOut[0] = String.valueOf(e.getMessage());
+            return false;
+        } finally {
+            if (p != null) p.destroy();
+        }
+    }
+
+    /** 是否已 root（自动探测 su / suu / 自定义路径 + 交互式 su 兜底） */
     public static boolean hasRoot() {
-        String out = su("id");
-        return out != null && out.contains("uid=0");
+        List<String> cands = StageCmd.suCandidates();
+        String custom = StageCmd.getCustomSuBin();
+        boolean anyFound = false;
+        String foundCand = "";
+        int foundCode = -1;
+        String foundMsg = "";
+
+        for (int i = 0; i < cands.size(); i++) {
+            String cand = cands.get(i);
+            if (cand.startsWith("/") && !cand.equals(custom) && !new File(cand).exists()) {
+                continue;
+            }
+            int[] codeOut = new int[1];
+            String[] msgOut = new String[1];
+            if (trySuCandidate(cand, false, codeOut, msgOut)) {
+                StageCmd.setResolvedSuBin(cand);
+                lastSuBin = cand;
+                lastSuCode = codeOut[0];
+                lastRootError = "";
+                return true;
+            }
+            if (codeOut[0] != -1) {
+                anyFound = true;
+                foundCand = cand;
+                foundCode = codeOut[0];
+                foundMsg = msgOut[0];
+                if (trySuCandidate(cand, true, codeOut, msgOut)) {
+                    StageCmd.setResolvedSuBin(cand);
+                    lastSuBin = cand;
+                    lastSuCode = codeOut[0];
+                    lastRootError = "";
+                    return true;
+                }
+                if (codeOut[0] != -1) {
+                    foundCode = codeOut[0];
+                    if (msgOut[0] != null && !msgOut[0].isEmpty()) foundMsg = msgOut[0];
+                }
+            }
+        }
+
+        StageCmd.resetSuCache();
+        lastSuBin = "";
+        if (anyFound) {
+            lastSuCode = foundCode;
+            String detail = foundMsg == null ? "" : foundMsg.replace('\n', ' ').trim();
+            if (detail.length() > 100) detail = detail.substring(0, 100) + "…";
+            lastRootError = "已找到 " + foundCand + " 但未获授权或被拒绝（exit=" + foundCode
+                    + (detail.isEmpty() ? "" : ", " + detail) + "）";
+        } else {
+            lastSuCode = -1;
+            lastRootError = "未找到 su / suu 命令（可在设置中填写自定义 su 命令或路径）";
+        }
+        return false;
     }
 
     /** 排障：把 su 环境能看到的都打印出来 */
     public static String diagnose(Context ctx) {
+        initSuConfig(ctx);
+        if (StageCmd.getResolvedSuBin() == null) {
+            hasRoot();
+        }
         String A = "/data/data/" + PKG;
         String B = "/proc/1/root/data/data/" + PKG;
         File stage = ctx == null ? null : stageDir(ctx);
@@ -591,7 +699,11 @@ public final class Dirs {
               + "echo '[B keva  ]'; ls " + B + "/files/keva 2>&1 | head -3; "
               + "echo '[stage  ]'; " + (stage == null ? "echo '-'" : ("if [ -d " + StageCmd.q(stage.getAbsolutePath()) + " ]; then ls -ld " + StageCmd.q(stage.getAbsolutePath()) + " 2>&1; else echo '(已清理/无残留)'; fi"));
         String out = su(cmd);
-        return "su 退出码 " + lastSuCode + "\n" + (out == null ? "(su 无法执行)" : out);
+        String custom = StageCmd.getCustomSuBin();
+        String head = "su 命令: " + StageCmd.activeSuBin()
+                + "（自定义: " + (custom == null || custom.isEmpty() ? "自动" : custom) + "）\n"
+                + (lastRootError != null && !lastRootError.isEmpty() ? ("root 探测: " + lastRootError + "\n") : "");
+        return head + "su 退出码 " + lastSuCode + "\n" + (out == null ? "(su 无法执行)" : out);
     }
 
     /** 读一个文件并判断内容是否等于期望值（避免额外 import 冲突） */

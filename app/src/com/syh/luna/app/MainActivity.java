@@ -23,6 +23,7 @@ import android.widget.TextView;
 
 import com.syh.luna.android.Dirs;
 import com.syh.luna.android.Exporter;
+import com.syh.luna.android.StageCmd;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -71,6 +72,7 @@ public class MainActivity extends Activity {
     private volatile boolean busy;
     private volatile boolean cachedRootOk;
     private volatile boolean cachedAllFiles;
+    private boolean rootPromptShown;
     private final StringBuilder buf = new StringBuilder();
     private boolean logOpen;
     /** false = 列表只显示能操作的（可导出/已导出）；true = 全部 .mdl */
@@ -93,9 +95,10 @@ public class MainActivity extends Activity {
         append("用法：点「扫描曲目」→ 勾选想要的 → 点底部按钮导出。");
         // 上次崩了/被杀留下的暂存残留，开 App 就清掉（暂存区是宿主私有数据的副本）
         Dirs.cleanupStale(this);
+        Dirs.initSuConfig(this);
         refreshChips();
-        refreshStatus();
         handleIntent();
+        refreshStatus();
         maybeAutoOnLaunch();
     }
 
@@ -218,7 +221,6 @@ public class MainActivity extends Activity {
     }
 
     private void openSettingsDialog() {
-        refreshStatus();
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(BG);
 
@@ -242,39 +244,77 @@ public class MainActivity extends Activity {
         sc.setPadding(dp(14), dp(12), dp(14), dp(12));
         root.addView(sc);
 
-        boolean rootOk = cachedRootOk;
-        boolean allFilesOk = cachedAllFiles;
-
-        TextView rootTv = new TextView(this);
-        rootTv.setText(rootOk ? "✔ root 已授权" : "✘ 未获得 root 授权（请在 KernelSU / Magisk 中授权）");
+        final TextView rootTv = new TextView(this);
         rootTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         rootTv.setTypeface(Typeface.DEFAULT_BOLD);
-        rootTv.setTextColor(rootOk ? OK : WARN);
-        rootTv.setBackground(round(rootOk ? OKBG : WARNBG, 8));
         rootTv.setPadding(dp(10), dp(6), dp(10), dp(6));
+        rootTv.setClickable(true);
         sc.addView(rootTv);
 
-        TextView filesTv = new TextView(this);
-        filesTv.setText(allFilesOk ? "✔ 所有文件访问已授权（.lrc 与歌曲同目录）"
-                : "✘ 未授权所有文件访问（点此前往授权）");
+        final TextView suCfgTv = new TextView(this);
+        suCfgTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        suCfgTv.setTextColor(ACCENT);
+        suCfgTv.setBackground(round(FILL, 8));
+        suCfgTv.setPadding(dp(10), dp(6), dp(10), dp(6));
+        suCfgTv.setClickable(true);
+        LinearLayout.LayoutParams sulp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sulp.topMargin = dp(8);
+        sc.addView(suCfgTv, sulp);
+
+        final TextView filesTv = new TextView(this);
         filesTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         filesTv.setTypeface(Typeface.DEFAULT_BOLD);
-        filesTv.setTextColor(allFilesOk ? OK : WARN);
-        filesTv.setBackground(round(allFilesOk ? OKBG : WARNBG, 8));
         filesTv.setPadding(dp(10), dp(6), dp(10), dp(6));
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         flp.topMargin = dp(8);
         sc.addView(filesTv, flp);
-        if (!allFilesOk) {
-            filesTv.setClickable(true);
-            filesTv.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) {
-                    append("正在打开「所有文件访问权限」设置页…");
-                    com.syh.luna.android.MediaStoreSink.requestAllFiles(MainActivity.this);
+
+        final Runnable updateStatusViews = new Runnable() {
+            public void run() {
+                if (isFinishing() || isDestroyed()) return;
+                boolean rootOk = cachedRootOk;
+                boolean allFilesOk = cachedAllFiles;
+                String activeSu = Dirs.lastSuBin;
+                rootTv.setText(rootOk
+                        ? ("✔ root 已授权" + (activeSu != null && !activeSu.isEmpty() ? "（" + activeSu + "）" : ""))
+                        : "✘ 未获得 root 授权（点此申请 / 配置 su）");
+                rootTv.setTextColor(rootOk ? OK : WARN);
+                rootTv.setBackground(round(rootOk ? OKBG : WARNBG, 8));
+
+                String customSu = Exporter.suCommand(MainActivity.this);
+                suCfgTv.setText("自定义 su 命令："
+                        + (customSu.isEmpty() ? "自动探测（su / suu）" : customSu)
+                        + "   ›  点击修改");
+
+                filesTv.setText(allFilesOk ? "✔ 所有文件访问已授权（.lrc 与歌曲同目录）"
+                        : "✘ 未授权所有文件访问（点此前往授权）");
+                filesTv.setTextColor(allFilesOk ? OK : WARN);
+                filesTv.setBackground(round(allFilesOk ? OKBG : WARNBG, 8));
+                filesTv.setClickable(!allFilesOk);
+                if (!allFilesOk) {
+                    filesTv.setOnClickListener(new View.OnClickListener() {
+                        public void onClick(View v) {
+                            append("正在打开「所有文件访问权限」设置页…");
+                            com.syh.luna.android.MediaStoreSink.requestAllFiles(MainActivity.this);
+                        }
+                    });
+                } else {
+                    filesTv.setOnClickListener(null);
                 }
-            });
-        }
+            }
+        };
+        updateStatusViews.run();
+        refreshStatus(updateStatusViews);
+
+        View.OnClickListener openRootDlg = new View.OnClickListener() {
+            public void onClick(View v) {
+                showRootRequestDialog(true, updateStatusViews);
+            }
+        };
+        rootTv.setOnClickListener(openRootDlg);
+        suCfgTv.setOnClickListener(openRootDlg);
 
         View div = new View(this);
         div.setBackgroundColor(LINE);
@@ -1223,13 +1263,155 @@ public class MainActivity extends Activity {
     }
 
     private void refreshStatus() {
+        refreshStatus(null);
+    }
+
+    private void refreshStatus(final Runnable onDone) {
         new Thread(new Runnable() {
             public void run() {
-                cachedRootOk = Dirs.hasRoot();
-                cachedAllFiles = com.syh.luna.android.MediaStoreSink
+                Dirs.initSuConfig(MainActivity.this);
+                final boolean rootOk = Dirs.hasRoot();
+                final boolean allFilesOk = com.syh.luna.android.MediaStoreSink
                         .hasAllFiles(MainActivity.this);
+                cachedRootOk = rootOk;
+                cachedAllFiles = allFilesOk;
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (onDone != null) {
+                            onDone.run();
+                            return;
+                        }
+                        if (rootOk) {
+                            String bin = Dirs.lastSuBin;
+                            if (bin != null && !bin.isEmpty() && !"su".equals(bin)) {
+                                append("✔ 已通过 " + bin + " 获得 root 授权");
+                            }
+                        } else if (!rootPromptShown && !intentHandled) {
+                            rootPromptShown = true;
+                            showRootRequestDialog(false, null);
+                        }
+                    }
+                });
             }
         }, "status").start();
+    }
+
+    private void showRootRequestDialog(final boolean fromSettings, final Runnable onStatusChanged) {
+        if (isFinishing() || isDestroyed()) return;
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(20), dp(16), dp(20), dp(8));
+
+        final TextView statusBanner = new TextView(this);
+        statusBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        statusBanner.setTypeface(Typeface.DEFAULT_BOLD);
+        statusBanner.setPadding(dp(10), dp(8), dp(10), dp(8));
+        if (cachedRootOk) {
+            String bin = Dirs.lastSuBin;
+            statusBanner.setText("✔ 当前已获授权（" + (bin == null || bin.isEmpty() ? "su" : bin) + "）");
+            statusBanner.setTextColor(OK);
+            statusBanner.setBackground(round(OKBG, 8));
+        } else {
+            String err = Dirs.lastRootError;
+            statusBanner.setText(err != null && !err.isEmpty() ? err : "尚未获得 root 授权");
+            statusBanner.setTextColor(WARN);
+            statusBanner.setBackground(round(WARNBG, 8));
+        }
+        root.addView(statusBanner);
+
+        TextView tipTv = new TextView(this);
+        tipTv.setText(
+                "• Magisk 用户：点击「立即申请 Root」触发授权弹窗；若既不弹窗且超级用户列表无本应用，请给 Magisk 开启「自启动 / 后台弹出界面」、确认未加入排除列表。\n"
+              + "• 自定义 su（如 suu）：默认已自动探测 su / suu，若修改过特殊名称请在下方填写。\n"
+              + "• KernelSU / APatch：需在管理器中手动为「汽水导出」开启授权开关。");
+        tipTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tipTv.setTextColor(SUB);
+        tipTv.setLineSpacing(dp(3), 1f);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = dp(10);
+        root.addView(tipTv, tlp);
+
+        TextView labelTv = new TextView(this);
+        labelTv.setText("自定义 su 命令或路径（留空自动探测 su / suu）");
+        labelTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        labelTv.setTypeface(Typeface.DEFAULT_BOLD);
+        labelTv.setTextColor(TEXT);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        llp.topMargin = dp(12);
+        root.addView(labelTv, llp);
+
+        final android.widget.EditText suInput = new android.widget.EditText(this);
+        suInput.setSingleLine(true);
+        suInput.setText(Exporter.suCommand(this));
+        suInput.setHint("例如：suu 或 /system/bin/suu");
+        suInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        suInput.setTextColor(TEXT);
+        suInput.setHintTextColor(SUB);
+        suInput.setPadding(dp(12), dp(10), dp(12), dp(10));
+        suInput.setBackground(round(FILL, 10));
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ilp.topMargin = dp(6);
+        root.addView(suInput, ilp);
+
+        final android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(this)
+                .setTitle("Root 权限申请与配置")
+                .setView(root)
+                .setPositiveButton("立即申请 Root", null)
+                .setNegativeButton("关闭", null)
+                .create();
+        dlg.show();
+
+        final android.widget.Button posBtn = dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
+        posBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                final String val = suInput.getText() == null ? "" : suInput.getText().toString().trim();
+                if (!StageCmd.isValidSuBin(val)) {
+                    statusBanner.setText("非法的 su 命令或路径，仅允许字母、数字、._/- 且不能含 ..");
+                    statusBanner.setTextColor(DANGER);
+                    statusBanner.setBackground(round(DANGERBG, 8));
+                    return;
+                }
+                Exporter.setSuCommand(MainActivity.this, val);
+                StageCmd.setCustomSuBin(val);
+
+                posBtn.setEnabled(false);
+                posBtn.setText("申请中…");
+                statusBanner.setText("正在尝试调用 " + StageCmd.activeSuBin() + " 请求授权…");
+                statusBanner.setTextColor(ACCENT);
+                statusBanner.setBackground(round(FILL, 8));
+
+                new Thread(new Runnable() {
+                    public void run() {
+                        final boolean ok = Dirs.hasRoot();
+                        cachedRootOk = ok;
+                        runOnUiThread(new Runnable() {
+                            public void run() {
+                                if (isFinishing() || isDestroyed()) return;
+                                if (onStatusChanged != null) onStatusChanged.run();
+                                if (ok) {
+                                    String bin = Dirs.lastSuBin;
+                                    append("✔ 已获得 root 授权（" + (bin == null || bin.isEmpty() ? "su" : bin) + "）");
+                                    if (dlg.isShowing()) dlg.dismiss();
+                                } else {
+                                    String err = Dirs.lastRootError;
+                                    statusBanner.setText(err != null && !err.isEmpty() ? err : "未获得 root 授权");
+                                    statusBanner.setTextColor(WARN);
+                                    statusBanner.setBackground(round(WARNBG, 8));
+                                    posBtn.setEnabled(true);
+                                    posBtn.setText("重新申请 Root");
+                                    append("✗ root 申请失败：" + statusBanner.getText());
+                                }
+                            }
+                        });
+                    }
+                }, "req-root").start();
+            }
+        });
     }
 
     private void setBusyUi(final boolean isBusy, final String btnLabel) {

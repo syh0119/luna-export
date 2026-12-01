@@ -394,8 +394,11 @@ public final class Exporter {
         List<String> localRels = null;
         if (rootMode) {
             if (prog != null) prog.on(0, 0, "检查 root 权限 …");
+            Dirs.initSuConfig(ctx);
             if (!Dirs.hasRoot()) {
-                s.error = "未获得 root 授权（su 不可用）";
+                String why = Dirs.lastRootError;
+                s.error = "未获得 root 授权（"
+                        + (why != null && !why.isEmpty() ? why : "su 不可用") + "）";
                 if (log != null) log.line("✗ " + s.error);
                 return s;
             }
@@ -1156,6 +1159,24 @@ public final class Exporter {
         try {
             ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
                     .edit().putBoolean("auto_on_launch", on).apply();
+        } catch (Throwable ignore) { }
+    }
+
+    public static String suCommand(Context ctx) {
+        try {
+            String v = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+                    .getString("su_cmd", "");
+            return v == null ? "" : v.trim();
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    public static void setSuCommand(Context ctx, String cmd) {
+        try {
+            String v = cmd == null ? "" : cmd.trim();
+            ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+                    .edit().putString("su_cmd", v).apply();
         } catch (Throwable ignore) { }
     }
 

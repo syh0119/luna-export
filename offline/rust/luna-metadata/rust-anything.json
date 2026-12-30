@@ -1,0 +1,77 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "Metadata.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "luna-metadata",
+  "exports": [
+    {
+      "name": "normalize",
+      "file": "Metadata.java",
+      "line": 19,
+      "params": [
+        {
+          "name": "pairs",
+          "ts_type": "string[]",
+          "optional": false,
+          "rest": false,
+          "native_type": "String[]"
+        }
+      ],
+      "returns": "string[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String[]",
+      "prototype": "com.syh.luna.core.Metadata.normalize(String[] pairs)"
+    },
+    {
+      "name": "comments",
+      "file": "Metadata.java",
+      "line": 30,
+      "params": [
+        {
+          "name": "pairs",
+          "ts_type": "string[]",
+          "optional": false,
+          "rest": false,
+          "native_type": "String[]"
+        }
+      ],
+      "returns": "int[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "int[]",
+      "prototype": "com.syh.luna.core.Metadata.comments(String[] pairs)"
+    },
+    {
+      "name": "image",
+      "file": "Metadata.java",
+      "line": 37,
+      "params": [
+        {
+          "name": "raw",
+          "ts_type": "int[]",
+          "optional": false,
+          "rest": false,
+          "native_type": "int[]"
+        }
+      ],
+      "returns": "int[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "int[]",
+      "prototype": "com.syh.luna.core.Metadata.image(int[] raw)"
+    }
+  ],
+  "classes": [],
+  "js_only": [],
+  "messages": true,
+  "end_state": "bindings"
+}

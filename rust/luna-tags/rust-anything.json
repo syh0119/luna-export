@@ -1,0 +1,163 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "core/src/com/syh/luna/core/Tags.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "luna-tags",
+  "exports": [
+    {
+      "name": "pyStrip",
+      "file": "core/src/com/syh/luna/core/Tags.java",
+      "line": 30,
+      "params": [
+        {
+          "name": "s",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.syh.luna.core.Tags.pyStrip(String s)"
+    },
+    {
+      "name": "collapseWs",
+      "file": "core/src/com/syh/luna/core/Tags.java",
+      "line": 43,
+      "params": [
+        {
+          "name": "s",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.syh.luna.core.Tags.collapseWs(String s)"
+    },
+    {
+      "name": "safe",
+      "file": "core/src/com/syh/luna/core/Tags.java",
+      "line": 61,
+      "params": [
+        {
+          "name": "name",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "fallback",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.syh.luna.core.Tags.safe(String name, String fallback)"
+    },
+    {
+      "name": "fixMojibake",
+      "file": "core/src/com/syh/luna/core/Tags.java",
+      "line": 74,
+      "params": [
+        {
+          "name": "s",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.syh.luna.core.Tags.fixMojibake(String s)"
+    },
+    {
+      "name": "krcToLrc",
+      "file": "core/src/com/syh/luna/core/Tags.java",
+      "line": 96,
+      "params": [
+        {
+          "name": "krc",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.syh.luna.core.Tags.krcToLrc(String krc)"
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "isPySpace",
+      "file": "core/src/com/syh/luna/core/Tags.java",
+      "line": 38,
+      "reason": "uses `char`, a UTF-16 code unit"
+    },
+    {
+      "name": "normTags",
+      "file": "core/src/com/syh/luna/core/Tags.java",
+      "line": 146,
+      "reason": "kept on request"
+    },
+    {
+      "name": "imageInfo",
+      "file": "core/src/com/syh/luna/core/Tags.java",
+      "line": 163,
+      "reason": "kept on request"
+    },
+    {
+      "name": "flacEmbed",
+      "file": "core/src/com/syh/luna/core/Tags.java",
+      "line": 259,
+      "reason": "kept on request"
+    },
+    {
+      "name": "m4aEmbed",
+      "file": "core/src/com/syh/luna/core/Tags.java",
+      "line": 371,
+      "reason": "kept on request"
+    },
+    {
+      "name": "mp3Embed",
+      "file": "core/src/com/syh/luna/core/Tags.java",
+      "line": 467,
+      "reason": "kept on request"
+    }
+  ],
+  "messages": true,
+  "end_state": "bindings"
+}
